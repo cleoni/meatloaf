@@ -1930,6 +1930,13 @@ int MeatHttpClient::openAndFetchHeaders(esp_http_client_method_t method, uint32_
             //Debug_printv("seeking range[%s] url[%s]", str, url.c_str());
         }
     }
+    else
+    {
+        // Non-GET requests (HEAD, POST, PUT) must not inherit a stale Range
+        // header left on a reused handle by a previous GET (e.g. bytes=1024-1071
+        // sent on a HEAD for a 189-byte file causes HTTP 416 -> FILE NOT FOUND).
+        esp_http_client_delete_header(_http, "Range");
+    }
 
     // POST
     // const char *post_data = "{\"field1\":\"value1\"}";
@@ -2525,6 +2532,7 @@ void MeatHttpClient::init() {
             // the internal first_line_prepared flag stays true, which causes
             // esp_http_client_open() to skip regenerating the request line.
             esp_http_client_set_post_field(_http, NULL, 0);
+            esp_http_client_delete_header(_http, "Range");
             esp_http_client_reset_redirect_counter(_http);
             _is_open = false;
             postResponse.clear();
