@@ -150,6 +150,7 @@ public:
     // POST reuses the handle to avoid first_line_prepared corruption.
     bool configureDeferredGet();
     void setOnHeader(const std::function<int(char*, char*)> &f);
+    void clearOnHeader();
     bool seek(uint32_t pos);
     bool flush(uint32_t numBytes = 0); // Flush all remaining bytes if 0
     uint32_t read(uint8_t* buf, uint32_t size);

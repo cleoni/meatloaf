@@ -145,10 +145,16 @@ bool HTTPRequestContext::sendRequest(std::shared_ptr<HTTPMSession> session) {
         }
     } else if (method == "HEAD") {
         result = client.HEAD(client.url);
+        client.clearOnHeader();
     } else {
         // DELETE and other methods are out of scope for this plan.
+        client.clearOnHeader();
         responseStatus = -99;  // internal error
         return false;
+    }
+
+    if (!result) {
+        client.clearOnHeader();
     }
 
     // Capture HTTP status (client.lastRC is set by the dispatch above).
@@ -745,6 +751,9 @@ bool HTTPMStream::open(std::ios_base::openmode mode) {
 void HTTPMStream::close() {
     // Full mode: skip the auto-POST used by simple mode. User already sent 's'.
     if (fullMode != FullModeState::SIMPLE) {
+        if (_session && _session->client) {
+            _session->client->clearOnHeader();
+        }
         releaseSessionIO();
         fullMode = FullModeState::SIMPLE;
         ctx.clear();
@@ -871,6 +880,12 @@ uint32_t HTTPMStream::read(uint8_t* buf, uint32_t size) {
                 _bodyCapture = cl.preservedPostResponse;
                 ctx.responseStatus = cl.lastRC;
             }
+            // Clear the per-request header callback now that the response has
+            // been received — MeatHttpClient is shared across streams on the
+            // same host:port, so leaving a lambda capturing `this`/`ctx` would
+            // fire into destroyed memory on the next request after this stream
+            // closes.
+            cl.clearOnHeader();
             Debug_printv("BODY-CAPTURE: method=%s result=%zu bytes open=%d pend=%d pres=%zu post=%zu",
                 ctx.method.c_str(), _bodyCapture.size(), cl._is_open, cl._performPending,
                 cl.preservedPostResponse.size(), cl.postResponse.size());
@@ -1424,6 +1439,7 @@ void MeatHttpClient::close() {
                     _httpOrigin.clear();
                     _size = (uint32_t)postResponse.size();
                     postBuffer.clear();
+                    clearOnHeader();
                     Debug_printv("HTTP Perform failed — handle destroyed");
                     return;
                 }
@@ -1444,6 +1460,7 @@ void MeatHttpClient::close() {
                     esp_http_client_cleanup(_http);
                     _http = nullptr;
                     _httpOrigin.clear();
+                    clearOnHeader();
                     Debug_printv("GET perform failed — handle destroyed");
                     return;
                 }
@@ -1453,6 +1470,7 @@ void MeatHttpClient::close() {
         }
         _performPending = false;
     }
+    clearOnHeader();
     if (!postResponse.empty()) {
         uint32_t responseSize = (uint32_t)postResponse.size();
         preservedPostResponse = std::move(postResponse);
@@ -1471,6 +1489,10 @@ void MeatHttpClient::close() {
 
 void MeatHttpClient::setOnHeader(const std::function<int(char*, char*)> &lambda) {
     onHeader = lambda;
+}
+
+void MeatHttpClient::clearOnHeader() {
+    onHeader = [] (char*, char*) { return 0; };
 }
 
 bool MeatHttpClient::seek(uint32_t pos) {
