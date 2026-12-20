@@ -1758,7 +1758,7 @@ uint32_t MeatHttpClient::read(uint8_t* buf, uint32_t size) {
             uint32_t totalSize = (_range_size > 0) ? _range_size : ((_size > 0) ? _size : 0);
             bool rangeExhausted = (bytesRead > 0 && bytesRead < askedFor) ||
                                   (bytesRead == 0 && totalSize > 0 && _position < totalSize);
-            if (rangeExhausted && !esp_http_client_is_chunked_response(_http)) {
+            if (rangeExhausted && _rangeEnd != UINT32_MAX && !esp_http_client_is_chunked_response(_http)) {
                 if (totalSize == 0 || _position < totalSize)
                     // Re-page with the caller's requested size, NOT the default
                     // HTTP_BLOCK_SIZE. Bulk sequential readers (archive
@@ -1983,6 +1983,15 @@ int MeatHttpClient::openAndFetchHeaders(esp_http_client_method_t method, uint32_
             }
             lengthResp = esp_http_client_fetch_headers(_http);
             status = esp_http_client_get_status_code(_http);
+        }
+
+        // If the server did not honor Range (e.g. returned 200 OK with the
+        // full body, or retried without Range after 416), no bounded range is
+        // in force — clear _rangeEnd so read() streams straight through to EOF
+        // instead of capping at the requested range and re-paging on a live
+        // 200 OK response.
+        if (sentRange && status != 206) {
+            _rangeEnd = UINT32_MAX;
         }
 
         if (_size == 0 && lengthResp > 0 && status < 400) {
