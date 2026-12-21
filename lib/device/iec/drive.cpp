@@ -1442,11 +1442,13 @@ bool iecDrive::open(uint8_t channel, const char *cname, uint8_t nameLen)
             name = mstr::toUTF8(name);
             name = U8Char::decodeACE(name);
             MFile *f;
-            if ( name == "*" && !m_cwd->isDirectory() )
+            if ( name == "*" && !m_cwd->isDirectory() && !m_cwd->url.empty() && m_cwd->url.back() != '/' )
             {
                 // m_cwd already points directly at a file (e.g. CD'd onto a file
                 // instead of its parent directory) — LOAD"*" should load that file
-                // rather than wildcard-matching within it.
+                // rather than wildcard-matching within it.  A trailing '/' means a
+                // directory URL whose scheme (e.g. plain HTTP) reports isDirectory()=false,
+                // so let cd("*") append '*' for the server to resolve.
                 f = MFSOwner::File(m_cwd->url);
             }
             else
